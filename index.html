@@ -112,97 +112,18 @@ details summary{color:var(--acc2);cursor:pointer;margin-top:6px}
       <div class="row wrap">
         <button class="sm ghost" id="btnProfil" onclick="useProfile()">Poza de profil</button>
         <label class="btn sm ghost">Urcă poză<input type="file" accept="image/*" hidden onchange="uploadStart(this)"></label>
-        <button class="sm ghost" id="btnGen" onclick="openGen()">Generează scenă</button>
-      </div>
-      <div id="genBox" hidden>
-        <label>Scena pentru poza de start (în română)<textarea id="genText" rows="3" placeholder="ex.: stă pe o bancă în parc, toamnă, lumină caldă de seară"></textarea></label>
-        <button id="btnGenGo" onclick="genStart()">Generează poza</button>
-        <p class="muted">FLUX.2 klein 9B cu fața și poza personajului ca repere; costul real apare după.</p>
       </div>
     </section>
-    <div class="row modes"><button class="modebtn on" data-m="clip" onclick="setMode('clip')">Un clip</button><button class="modebtn" data-m="poveste" onclick="setMode('poveste')">Poveste lungă</button><button class="modebtn" data-m="apel" onclick="setMode('apel')">📞 Apel</button></div>
-    <div id="callPane" hidden></div>
-    <section class="box" id="storyPane" hidden><h3>Povestea</h3>
-      <textarea id="stText" rows="5" placeholder="ex.: se trezește, se întinde, se ridică din pat, merge la fereastră, deschide perdeaua, zâmbește spre cameră și spune „Bună dimineața!”"></textarea>
-      <div class="row"><label style="margin:0">Durata totală <select id="stTotal"><option>20</option><option selected>30</option><option>45</option><option>60</option><option>90</option><option>120</option></select> s</label><button id="btnStSplit" onclick="storySplit()">Împarte în scene</button></div>
-      <p class="muted">Pornește din poza de start de mai sus; fiecare scenă continuă din ultimul cadru al celei dinainte. Formatul, sunetul și „cel mai bun din 2” vin din setările clipului.</p>
-      <div id="stPlan"></div>
-    </section>
-    <div id="clipPane">
-    <section class="box"><h3>Voice &amp; Dialogue Studio</h3>
-      <details class="box">
-        <summary>Scene senzuale</summary>
-        <p class="muted">Pentru personaje fictive adulte. Alege încadrarea și editează descrierea înainte de generare.</p>
-        <label for="cSensualScene">Alege o scenă</label>
-        <select id="cSensualScene">
-          <option value="">Alege…</option>
-          <optgroup label="Intimitate">
-            <option value="kissPov">Sărut intens · POV-ul tău</option>
-            <option value="selfTouch">Automângâiere peste bluză</option>
-            <option value="lowPov">Simulare manuală · POV jos, cadru strâns</option>
-            <option value="impliedPov">Simulare manuală · mână în prim-plan POV</option>
-          </optgroup>
-          <optgroup label="Scene senzuale">
-            <option value="touch">Mângâiere peste bluză</option>
-          <option value="dance">Dans lent, mână pe talie</option>
-          <option value="collar">Gulerul și privirea</option>
-          <option value="hand">Mâini care se caută</option>
-          <option value="almost">Aproape de un sărut</option>
-          </optgroup>
-        </select>
-        <button class="sm ghost" type="button" onclick="applySensualScene()">Folosește scena</button>
-      </details>
-      <label for="cText">Ce face personajul</label>
-      <textarea id="cText" rows="4" placeholder="ex.: se uită spre cameră, zâmbește, își dă părul după ureche și face un pas spre mine" oninput="onText(this.value)"></textarea>
-      <label for="cDialogue">Replica exactă <span class="muted">(opțional)</span></label>
-      <textarea id="cDialogue" rows="3" maxlength="4000" placeholder="Ex.: Bine ai venit! Mă bucur să te văd." oninput="onDialogue(this.value)"></textarea>
-      <div class="grid2">
-        <label>Voce<select id="cVoice" onchange="setVoiceProfile()"></select></label>
-        <label>Stil vocal<select id="cVoiceStyle" onchange="setVoiceProfile()"></select></label>
-      </div>
-      <div class="grid2">
-        <label>Accent<select id="cAccent" onchange="setVoiceProfile()"><option value="none">Fără accent specificat</option><option value="venezuelan">Spaniolă venezueleană</option><option value="neutralLatam">Latino-american</option></select></label>
-        <label>Intensitatea accentului<select id="cAccentIntensity" onchange="setVoiceProfile()"><option value="subtle">Discret</option><option value="distinct">Distinct, natural</option><option value="strong">Pronunțat</option></select></label>
-      </div>
-      <div class="row wrap"><button class="sm ghost" id="cVoiceTest" onclick="testVoice()">▶ Testează vocea (doar audio)</button></div>
-      <p class="muted">Testul folosește replica exactă de mai sus sau o replică demonstrativă dacă este goală. Generează doar TTS prin Runware, cu cost variabil; nu generează video și nu sincronizează buzele. Mostrele identice se reutilizează în sesiunea curentă.</p>
-      <audio id="cVoiceAudio" controls preload="none" hidden style="width:100%"></audio>
-      <p class="muted" id="cVoiceTestStatus" role="status"></p>
-      <p class="muted" id="cVoiceStatus" role="status"></p>
-      <p id="cDialogueTime" role="status" hidden></p>
-      <details id="promptDetails"><summary>Prompt și plan</summary>
-      <div class="row"><button class="sm ghost" id="btnPrep" onclick="btnPrepare()">Pregătește promptul</button><span class="muted">Pregătirea poate folosi Claude și poate genera cadrul final.</span></div>
-      <div id="pBox" hidden><div id="pSteps"></div><div id="pEnd"></div><label>Promptul pentru model (îl poți modifica). Cu replică, Animas adaugă indicații pentru dublaj.<textarea id="pText" rows="8" class="mono" oninput="onPromptEdit(this.value)"></textarea></label><div class="muted" id="pLen"></div><div class="muted" id="pNota"></div></div>
-      </details>
-    </section>
-    <section class="box"><h3>Clipul</h3>
-      <label>Durată<select id="oSec" onchange="setOpt('sec', this.value)"></select></label>
-      <label>Format</label><div class="row" id="oAspect"></div>
-      <details><summary>Setări avansate</summary>
-      <label>Model<select id="oModel" onchange="setOpt('mk', this.value)"></select></label>
-      <div id="oRec" class="rec"></div>
-      <label>Rezoluție<select id="oRes" onchange="setOpt('res', this.value)"></select></label>
-      <label class="chk"><input type="checkbox" id="oAudio" onchange="setOpt('audio', this.checked)"> Sunet <span class="muted" id="oAudioNote"></span></label>
-      <label class="chk"><input type="checkbox" id="oBest2" onchange="setFlag('best2', this.checked); renderCostLine(); renderStoryPlan()"> Cel mai bun din 2 (două variante, aleg singur după față, corp și pași; cost × 2)</label>
-      </details>
-      <div id="oCost" aria-live="polite"></div>
-      <div class="row wrap"><button class="ghost" id="btnDraft" onclick="send(false)">Schiță</button><button id="btnFinal" onclick="send(true)">Clip final</button></div>
-      <p class="muted">Schița previzualizează mișcarea fără voce. Clipul final cu replică trece prin video, voce și sincronizarea buzelor. Rezultatele se pot reda din „Ultimul clip” sau din Galerie.</p>
-    </section>
-    </div>
+    <div id="callPane"></div>
     <div id="cJobs"></div>
     <div id="cLast"></div>
   </div>
 
   <div class="view" id="v-galerie" hidden>
-    <h2>Galerie</h2><p class="muted" id="gSum"></p><div class="row wrap" id="gBar"></div><div id="gStories"></div>
+    <h2>Galerie</h2><p class="muted" id="gSum"></p><div class="row wrap" id="gBar"></div>
     <div class="cards" id="gList"></div>
   </div>
 
-  <div class="view" id="v-montaj" hidden>
-    <div class="row" style="justify-content:space-between;align-items:center"><h2>🎞 Montaj AI</h2><button class="sm ghost" onclick="go('galerie')">← Galerie</button></div>
-    <div id="mjBody"></div>
-  </div>
   <div class="view" id="v-personaje" hidden>
     <h2>Personaje</h2>
     <div class="row wrap"><button onclick="taifasPick()">Importă din Taifas</button><button class="ghost" onclick="editChar('')">Personaj nou</button></div>
@@ -219,12 +140,8 @@ details summary{color:var(--acc2);cursor:pointer;margin-top:6px}
       <p class="muted">Cheile stau doar în acest telefon.</p>
     </section>
     <section class="box"><h3>Comportament</h3>
-      <label class="chk"><input type="checkbox" id="sUseCl" onchange="setFlag('useClaude', this.checked)"> Claude rescrie promptul (altfel textul tău merge direct la model)</label>
       <label class="chk"><input type="checkbox" id="sFace" onchange="setFlag('checkFace', this.checked)"> Verifică fața (ArcFace, în telefon, gratuit)</label>
  <label class="chk"><input type="checkbox" id="sBest2" onchange="setFlag('best2', this.checked)"> Cel mai bun din 2 (două variante la fiecare clip, se păstrează cea mai bună; cost × 2)</label>
-      <label class="chk"><input type="checkbox" id="sFix" onchange="setFlag('autoFix', this.checked)"> Repară fața automat când iese sub 64% (P-Video-Replace, 0,03 $/s la 720p)</label>
-      <label class="chk"><input type="checkbox" id="sEnd" onchange="setFlag('endFrame', this.checked)"> Ancorează cadrul final (FLUX.2 klein 9B face ultima imagine cu același corp; ~0,4–1 cent pe clip; Kling 4.0, Veo 3.1, Seedance 2.5, schița)</label>
-      <label class="chk"><input type="checkbox" id="sSteps" onchange="setFlag('checkSteps', this.checked)"> Verifică pașii în clip (Claude vede 8 cadre, ~1–2 cenți pe clip)</label>
     </section>
     <section class="box"><h3>Actualizare</h3><p id="sUpd" class="muted"></p>
       <div class="row wrap"><button class="sm" onclick="forceUpdate()">⟳ Actualizează forțat</button><button class="sm ghost" onclick="checkUpdate(true)">Verifică</button></div>
@@ -233,8 +150,8 @@ details summary{color:var(--acc2);cursor:pointer;margin-top:6px}
   </div>
 </main>
 <nav>
-  <button data-v="creeaza" onclick="go('creeaza')"><b>✦</b>Creează</button>
-  <button data-v="galerie" onclick="go('galerie')"><b>▶</b>Galerie</button>
+  <button data-v="creeaza" onclick="go('creeaza')"><b>📞</b>Apeluri</button>
+  <button data-v="galerie" onclick="go('galerie')"><b>▶</b>Clipuri</button>
   <button data-v="personaje" onclick="go('personaje')"><b>☺</b>Personaje</button>
   <button data-v="setari" onclick="go('setari')"><b>⚙</b>Setări</button>
 </nav>
@@ -248,12 +165,7 @@ details summary{color:var(--acc2);cursor:pointer;margin-top:6px}
 <script src="face.js?v=1.11"></script>
 <script src="body.js?v=1.11"></script>
 <script src="post.js?v=1.11"></script>
-<script src="story.js?v=1.14.1"></script>
-<script src="callset.js?v=1.11"></script>
-<script src="videoMerger.js?v=1.11"></script>
-<script src="videoAnalyzer.js?v=1.11"></script>
-<script src="continuityEngine.js?v=1.11"></script>
-<script src="montaj.js?v=1.11"></script>
-<script src="app.js?v=1.14.5"></script>
+<script src="callset.js?v=1.15.0"></script>
+<script src="app.js?v=1.15.0"></script>
 </body>
 </html>

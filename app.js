@@ -2,7 +2,7 @@
    Text: doar Claude. Imagine și video: Runware. Fața: ArcFace (din Taifas). Totul rămâne în telefon (IndexedDB). */
 'use strict';
 window.__animas = true;
-const APP_VER = '1.14.5';
+const APP_VER = '1.15.0';
 const BODY_OK = 80;   // 1.4: sub 80% proporțiile corpului s-au schimbat vizibil (~10% abatere)
 
 /* ───────── utilitare ───────── */
@@ -167,17 +167,16 @@ async function checkAges(){
 async function boot(){
   await DB.open();
   S = {...DEF, ...((await DB.get('settings')) || {})};
-  chars = (await DB.get('chars')) || []; clips = (await DB.get('clips')) || []; jobs = (await DB.get('jobs')) || []; stories = (await DB.get('stories')) || []; callsets = (await DB.get('callsets')) || [];
+  chars = (await DB.get('chars')) || []; clips = (await DB.get('clips')) || []; jobs = (await DB.get('jobs')) || []; callsets = (await DB.get('callsets')) || [];
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   $('#ver').textContent = APP_VER;
   if(!chars.length || !S.rwKey) setTimeout(() => { if(!S.rwKey) toast('Pune cheile în Setări sau preia-le din Taifas.', 5000); }, 800);
   if(S.mk === 'pvideo2') S.mk = 'kling4f';
   C.charId = (chars.find(c => !isYoung(c)) || {}).id || null;
+  S.aspect = '9:16';
   go(location.hash.slice(1) || 'creeaza');
-  for(const j of jobs) runJob(j, true);
+  for(const j of jobs) if(j.callSet) runJob(j, true);
   setTimeout(() => checkAges().catch(() => {}), 1500);
-  for(const st of stories) if(st.state === 'lucru') setTimeout(() => storyNext(st.id), 2000);   // 1.6: poveștile în lucru continuă
-  setMode(S.mode || 'clip');
   if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', {updateViaCache:'none'}).then(r => { document.addEventListener('visibilitychange', () => { if(!document.hidden) r.update().catch(() => {}); }); }).catch(() => {});
   if(/[?&]v=\d/.test(location.search)) history.replaceState(null, '', location.pathname + location.hash);   // după actualizarea forțată
   setTimeout(() => checkUpdate().catch(() => {}), 3000);
@@ -220,11 +219,12 @@ async function forceUpdate(){
   location.replace(location.pathname + '?v=' + Date.now() + location.hash);
 }
 function go(v){
-  if(!['creeaza', 'galerie', 'personaje', 'setari', 'montaj'].includes(v)) v = 'creeaza';   // 1.9.0: + 🎞 Montaj AI (din Galerie)
+  if(!['creeaza', 'galerie', 'personaje', 'setari'].includes(v)) v = 'creeaza';   // 1.9.0: + 🎞 Montaj AI (din Galerie)
   $$('.view').forEach(x => x.hidden = x.id !== 'v-' + v); if(v !== 'galerie') G.sel = null;
-  $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === (v === 'montaj' ? 'galerie' : v)));
+  $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
   history.replaceState(null, '', '#' + v);
-  ({creeaza:renderCreate, galerie:renderGallery, personaje:renderChars, setari:renderSettings, montaj:renderMontaj})[v]();
+  ({creeaza:renderCreate, galerie:renderGallery, personaje:renderChars, setari:renderSettings})[v]();
+  csTick(v === 'creeaza');
 }
 
 /* ═════════ Creează ═════════ */
@@ -237,25 +237,22 @@ function renderCreate(){
     + `<button class="chip ${!C.charId ? 'on' : ''}" onclick="pickChar('')"><span class="ph">∅</span><span>Fără personaj</span></button>`
     + `<button class="chip add" onclick="go('personaje')"><span class="ph">+</span><span>Adaugă</span></button>`;
   hydrate(ch);
-  renderStart(); renderOpts(); renderPrompt(); renderJobs(); renderLast(); renderCallSet();
+  renderStart(); renderJobs(); renderLast(); renderCallSet();
 }
 function pickChar(id){ if(id && isYoung(charById(id))) return toast(`Personajul pare sub ${AGE_MIN} de ani: nu se folosește pentru clipuri.`, 5000); C.charId = id || null; C.start = null; C.startRaw = null; C.crop = null; C.startSrc = ''; C.score = null; if(!charById(id)) C.dialogue = ''; renderCreate(); }
 function renderStart(){
   const c = charById(C.charId), box = $('#cStart');
   $('#btnProfil').disabled = !c;
-  $('#btnGen').disabled = !S.rwKey;
-  if(!C.start){ box.innerHTML = `<div class="empty">${c ? 'Alege poza de start: profilul, o poză urcată sau o scenă generată.' : 'Urcă o poză de start.'}</div>`; return; }
+  if(!C.start){ box.innerHTML = `<div class="empty">${c ? 'Alege poza de profil sau încarcă un portret de apel.' : 'Urcă o poză de start.'}</div>`; return; }
   const u = URL.createObjectURL(C.start);
   box.innerHTML = `<img src="${u}" alt="poza de start" class="aspect-${S.aspect.replace(':', 'x')}"><div class="badge" id="cScore">${scoreTxt(C.score)}</div>`;
   // 1.3: cât din poză rămâne, dacă se taie capul, ce format e mai bun, mutarea cadrului
   const k = C.crop, el = $('#cCrop'); if(!el) return;
   if(!k){ el.innerHTML = ''; return; }
-  const m = MODELE[S.mk] || MODELE.kling4f, best = bestAspect(k.W, k.H, C.box, m.aspects, C.bbox);
   const can = k.slackY > 0 || (C.shift || 0) !== 0;
   el.innerHTML = `<div class="muted">${S.aspect} păstrează ${k.kept}% din poză${C.box ? '' : ' · fața nu s-a găsit'}${C.view ? ' · în cadru: ' + C.view.ro : C.body ? '' : ' · corpul nu s-a găsit'}</div>`
     + (C.startSrc.startsWith('generata') && C.genBody != null ? (C.genBody === 'n' ? '<div class="muted">Corpul față de fișă (tot corpul): nu se poate compara (poziția sau încadrarea diferă prea mult)</div>' : `<div class="${C.genBody >= BODY_OK ? 'ok' : 'warn'}">Corpul față de fișă (tot corpul): ${C.genBody}%</div>`) : '')
     + (k.cut ? `<div class="warn">Capul nu încape întreg în ${S.aspect}.</div>` : '')
-    + (best && best !== S.aspect && (k.cut || k.kept < 60) ? `<div class="row"><span class="muted">Recomand ${best}: ${bestKeep(best)}% din poză, capul întreg.</span><button class="sm" onclick="setAspect('${best}')">Pune ${best}</button></div>` : '')
     + (can ? `<div class="row"><span class="muted">Cadrul:</span><button class="sm ghost" onclick="nudge(-1)">▲ mai sus</button><button class="sm ghost" onclick="nudge(1)">▼ mai jos</button>${C.shift ? `<button class="sm ghost" onclick="nudge(0)">auto</button>` : ''}</div>` : '');
 }
 const bestKeep = a => C.crop ? cropRect(C.crop.W, C.crop.H, a, C.box, 0, C.bbox).kept : 0;
@@ -337,7 +334,7 @@ function renderOpts(){
   const b2 = $('#oBest2'); if(b2) b2.checked = S.best2 === 'on';
 }
 function setOpt(k, v){ S[k] = k === 'sec' ? +v : k === 'audio' ? !!v : v; renderOpts(); }
-async function setAspect(a){ S.aspect = a; renderOpts(); await applyAspect(); }
+async function setAspect(a){ S.aspect = a; await applyAspect(); }
 function clipCost(final = true){
   const m = MODELE[S.mk];
   return final ? costClip(S.mk, S.res, +S.sec, m.audio === 'always' || (m.audio === 'switch' && S.audio && !C.dialogue.trim()), false)
@@ -471,30 +468,6 @@ function studioVideoPrompt(prompt){
 
 const fmtS = v => String(Math.round(v * 10) / 10).replace('.', ',');
 async function useSuggest(){ if(!C.secSuggest) return; setOpt('sec', C.secSuggest); const b = $('#btnPrep'); b.disabled = true; b.textContent = 'Claude refă planul…'; try{ await preparePrompt(); }catch(e){ toast(e.message, 6000); } finally{ b.disabled = false; b.textContent = 'Pregătește promptul'; } }
-const SENSUAL_SCENES = {
-  kissPov: 'Două personaje fictive adulte. Camera rămâne la nivelul ochilor partenerului, din perspectiva lui, fără schimbare de unghi. Ea se apropie, îi întâlnește privirea și înclină ușor capul ca răspuns la apropiere. Camera înaintează puțin pentru un sărut intens reciproc, apoi se retrage câțiva centimetri. Ea rămâne în prim-plan. Hainele rămân pe loc.',
-  selfTouch: 'Personaj fictiv adult, singur în cadru. Ea își cuprinde sânii cu ambele mâini peste bluză, îi mângâie încet și își mută jucăuș palmele peste material. Își păstrează expresia relaxată, apoi își lasă mâinile să coboare. Cadru mediu stabil, cu fața și ambele mâini vizibile. Bluza rămâne pe loc.',
-  lowPov: 'Simulare de stimulare manuală cu un personaj fictiv adult, din perspectiva partenerului. Numai ea este vizibilă, așezată drept în fața camerei. Camera fixă e mai jos decât umerii ei și privește ușor în sus. Cadru strâns de la talie la bărbie, cu bustul gol în fundal și o singură mână a ei foarte aproape de obiectiv, pe axa centrală. Mâna are degetele curbate într-o priză lejeră, iar antebrațul o ridică și o coboară ritmic, pe verticală, de trei ori. Mișcarea e clar vizibilă în prim-plan de la început până la final. Partenerul rămâne complet în afara imaginii. Un singur cadru, fără panoramare sau tăieturi.',
-  impliedPov: 'Simulare de stimulare manuală în POV, cu un personaj fictiv adult. Numai ea este vizibilă. Camera fixă este privirea partenerului, drept în fața ei. Fața și umerii ei rămân vizibili, iar o singură mână a ei intră în prim-plan, aproape de obiectiv, în centrul jumătății de jos a imaginii. Cu degetele ușor curbate, ridică și coboară mâna pe verticală de trei ori, lent și ritmic, fără ca mâna să iasă din cadru. Păstrează privirea spre cameră. Nici partenerul, nici un obiect, nici zone intime nu apar în imagine. Un singur cadru, fără panoramare sau schimbare de perspectivă.',
-  touch: 'Două personaje fictive adulte. Din perspectiva partenerului, personajul îi prinde ușor mâna și o îndrumă spre piept, peste bluză. După un semn clar de acord, partenerul îi mângâie ușor sânii peste material, apoi își retrage mâna. Personajul îi susține privirea. Hainele rămân pe loc. Cadru mediu, mișcare lentă.',
-  dance: 'Două personaje fictive adulte dansează lent. Din perspectiva partenerului, o mână vizibilă se așază pe talia personajului după ce acesta se apropie. Fac un pas împreună, se leagănă ușor și se privesc. Cadru mediu, lumină caldă, hainele rămân pe loc.',
-  collar: 'Personajul fictiv adult se apropie, își potrivește gulerul cu două degete, apoi lasă mâna jos și ține privirea către cameră câteva secunde. Expresie discret jucăușă, cadru mediu, hainele rămân pe loc.',
-  hand: 'Două personaje fictive adulte stau aproape. Personajul întinde palma, așteaptă ca partenerul să o prindă, apoi îi mângâie degetele cu degetul mare și zâmbește. Un singur cadru, mâinile și expresia rămân vizibile.',
-  almost: 'Două personaje fictive adulte. Din perspectiva partenerului, personajul se apropie încet, se oprește la câțiva centimetri pentru o privire și un zâmbet scurt, apoi se retrage ușor. Tensiunea vine din apropiere și pauză. Camera rămâne stabilă.'
-};
-function applySensualScene(){
-  const select = $('#cSensualScene'), field = $('#cText');
-  if(!Object.hasOwn(SENSUAL_SCENES, select.value)) return;
-  const scene = SENSUAL_SCENES[select.value];
-  if(field.value.trim() && field.value !== scene && !confirm('Înlocuiești descrierea acțiunii cu scena aleasă?')) return;
-  if(field.value === scene) return;
-  C.prompt = ''; C.promptKey = ''; C.edited = false; C.plan = null;
-  C.steps = []; C.nota = ''; C.fits = true; C.secSuggest = null;
-  field.value = scene;
-  onText(scene);
-  renderPrompt();
-  field.focus();
-}
 function onText(v){ C.text = v; C.missing = null; clearTimeout(onText.t); onText.t = setTimeout(renderRec, 400); }
 function onPromptEdit(v){ C.prompt = v; C.edited = true; renderLen(); }
 // 1.2: câte caractere are promptul (Runware: cel mult 2.000)
@@ -618,7 +591,7 @@ let VQ = Promise.resolve();
 function vAcquire(){ let r; const p = new Promise(x => r = x), prev = VQ; VQ = prev.then(() => p); return prev.then(() => r); }
 async function runJob(job, resume, got){
   try{
-    if(job.voiceStudio && job.kind === 'lipsync' && clips.some(c => c.id === 'voice-' + job.id)){
+    if((job.voiceStudio || job.callSet) && job.kind === 'lipsync' && clips.some(c => c.id === 'voice-' + job.id)){
       jobs = jobs.filter(j => j.id !== job.id);
       await saveJobs(); renderJobs();
       return;
@@ -628,8 +601,8 @@ async function runJob(job, resume, got){
       if(base) return await startStudioDubbing(job, base);
     }
     if(!job.taskUUID){
-      if(resume && job.voiceStudio && job.kind === 'lipsync' && job.state === 'eroare') return;
-      if(resume && !(job.voiceStudio && job.kind === 'lipsync')) throw new Error('Trimiterea s-a întrerupt înainte să ajungă la Runware.');
+      if(resume && (job.voiceStudio || job.callSet) && job.kind === 'lipsync' && job.state === 'eroare') return;
+      if(resume && !((job.voiceStudio || job.callSet) && job.kind === 'lipsync')) throw new Error('Trimiterea s-a întrerupt înainte să ajungă la Runware.');
       let task;
       if(job.kind && job.kind !== 'video') task = await postTask(job);   // 1.6: reparat fața, mărit, voce
       else {
@@ -668,12 +641,13 @@ async function runJob(job, resume, got){
     const clip = {id:dubbed ? 'base-' + job.id : uid(), at:Date.now(), charId:job.charId, text:job.text, prompt:job.prompt, nota:job.nota, start:job.start, startScore:job.startScore,
       mk:job.mk, res:job.res, sec:job.sec, audio:job.audio, draft:job.draft, aspect:job.aspect, cost, costReal:+x.cost > 0, vid, th, score, body, steps:job.steps || [], check, end:job.end || null, endScore:job.endScore || null, endPose:job.endPose || '',
       rw, group:dubbed ? null : job.group || null, storyId:job.storyId || null, seg:job.seg ?? null,
+      ...(job.callSet ? {callRole:job.callSet.role, callSetId:job.callSet.sid} : {}),
       ...(job.voiceStudio ? {voiceStudio:job.voiceStudio, ...(dubbed ? {tag:'video sursă'} : {})} : {})};
     clips.unshift(clip); await saveClips();
     if(dubbed) return await startStudioDubbing(job, clip);
     jobs = jobs.filter(j => j.id !== job.id); await saveJobs();
     if(job.group) await groupDone(job.group);
-    if(job.storyId) storyNext(job.storyId);
+
     if(job.callSet) csGot(job, clip).catch(() => {});   // 1.7: clipul pentru setul de apel
     if(S.autoFix === 'on' && score && score.avg != null && score.avg < ID_OK && rw.uuid && !job.group && !job.callSet) postJob('replace', clip, {res:job.res === '1080p' ? '1080p' : '720p', quiet:true});
     toast(`${job.draft ? 'Schița' : 'Clipul'} e gata · ${usdC(cost)}${score && score.avg != null ? ' · fața ' + score.avg + '%' : ''}${check && check.n ? ` · pași ${check.ok}/${check.n}` : ''}`, 5000);
@@ -692,7 +666,7 @@ async function runJob(job, resume, got){
     if(e.taskFailed) delete job.taskUUID;   // 1.0.2: eșuată la Runware (neplătită): „Reia” o trimite din nou, nu mai întreabă de cea eșuată
     job.state = 'eroare'; job.err = String(e.message || e).slice(0, 300); await saveJobs(); renderJobs();
     if(job.group) groupDone(job.group);
-    if(job.storyId) storyPause(job.storyId, job.err);
+
   }
 }
 async function startStudioDubbing(job, clip){
@@ -714,14 +688,17 @@ async function finishPost(job, x, vb, vid, rw, cost){
   let score = src.score || null, body = src.body || null;
   if(job.kind === 'replace' && frames.length){ const c = charById(job.charId); if(c) try{ score = await clipScore(c, frames); }catch(e){} try{ body = await bodyScore(await DB.get(src.start), frames); }catch(e){} }
   const tag = {replace:'fața reparată', upscale:`mărit ${job.opts.res}${job.opts.fps ? ' · ' + job.opts.fps + ' fps' : ''}`, lipsync:'cu voce'}[job.kind];
-  const studio = job.voiceStudio && job.kind === 'lipsync';
+  const studio = (job.voiceStudio || job.callSet) && job.kind === 'lipsync';
   const clip = {...src, id:studio ? 'voice-' + job.id : uid(), at:Date.now(), parent:src.id || null, kind:job.kind, tag, vid, th, rw, cost:cost + (job.ttsCost || 0), audio:job.kind === 'lipsync' ? true : src.audio, costReal:+x.cost > 0, score, body,
     res:job.kind === 'upscale' ? job.opts.res : job.kind === 'replace' ? job.opts.res : src.res, lipText:job.kind === 'lipsync' ? job.opts.text : src.lipText || '',
     lipAudioUrl:job.kind === 'lipsync' ? job.audioUrl : null,
     lipVoice:job.kind === 'lipsync' ? job.opts.voice : null,
     lipStyle:job.kind === 'lipsync' ? job.opts.style : null, group:studio ? job.group : null, alt:false};
   if(job.callSet && job.kind==='lipsync'){
-    clip.callStudio={mode:'scripted',dialogue:job.callSet.dialogue,voice:job.callSet.voice,style:job.callSet.style,role:job.callSet.role};
+    let review;
+    try{ review = await csCheck(clip, src.start, job.charId); }catch(e){ review = {ok:false, why:String(e.message || e)}; }
+    clip.callReview = review;
+    if(review.ok) clip.callStudio={mode:'scripted',dialogue:job.callSet.dialogue,voice:job.callSet.voice,style:job.callSet.style,role:job.callSet.role};
   }
   clips.unshift(clip); await saveClips();
   jobs = jobs.filter(j => j.id !== job.id); await saveJobs();
@@ -729,7 +706,8 @@ async function finishPost(job, x, vb, vid, rw, cost){
   // Nu atribui automat clipul cu dialog fix rolului din apel: Taifas 14.9.2
   // încă ignoră pista audio și ar putea afișa o replică nepotrivită.
   // Clipul final rămâne în galerie cu metadatele callStudio pentru etapa de integrare.
-  toast(`Gata: ${tag} · ${usdC(clip.cost)}${job.kind === 'replace' && score && score.avg != null ? ' · fața ' + score.avg + '%' : ''}`, 5000);
+  if(clip.callReview && !clip.callReview.ok) toast('Clipul cu voce rămâne local: ' + clip.callReview.why, 6500);
+  else toast(`Gata: ${tag} · ${usdC(clip.cost)}${job.kind === 'replace' && score && score.avg != null ? ' · fața ' + score.avg + '%' : ''}`, 5000);
   if(!$('#v-creeaza').hidden){ renderJobs(); renderLast(); } else if(!$('#v-galerie').hidden) renderGallery();
 }
 /* 1.6: cel mai bun din 2 — când ambele variante sunt gata (sau una a eșuat), se alege după față, corp și pași */
@@ -780,12 +758,12 @@ async function jobDetails(id){
     else { j.stopWhy = rwFail(det.msg).message; delete j.taskUUID; if(ac) ac.abort(); else { j.state = 'eroare'; j.err = j.stopWhy; delete j.stopWhy; await saveJobs(); renderJobs(); } }
   }
 }
-function renderJobs(){ const el = $('#cJobs'); if(!el) return; el.innerHTML = jobs.length ? '<h3>În lucru</h3>' + jobs.map(jobHTML).join('') : ''; }
+function renderJobs(){ const el = $('#cJobs'); if(!el) return; const active = jobs.filter(j => j.callSet); el.innerHTML = active.length ? '<h3>În lucru</h3>' + active.map(jobHTML).join('') : ''; }
 function updJob(j){ const el = document.getElementById('job-' + j.id); if(el) el.outerHTML = jobHTML(j); }
 async function retryJob(id){ const j = jobs.find(x => x.id === id); if(!j) return; if(j.taskUUID && /^(Runware:|Credit insuficient)/.test(j.err || '')) delete j.taskUUID;   /* 1.0.2: eșuată la Runware: se trimite din nou */ const hadTask = !!j.taskUUID; j.err = ''; j.state = hadTask ? 'lucru' : 'trimit'; j.at = Date.now(); await saveJobs(); renderJobs(); runJob(j, false); }
 async function dropJob(id){ jobs = jobs.filter(x => x.id !== id); await saveJobs(); renderJobs(); }
 function renderLast(){
-  const el = $('#cLast'); if(!el) return; const x = clips[0];
+  const el = $('#cLast'); if(!el) return; const x = callLibrary().find(x => x.charId === C.charId);
   el.innerHTML = x ? '<h3>Ultimul clip</h3>' + clipCard(x) : ''; hydrate(el);
 }
 
@@ -798,15 +776,14 @@ function clipCard(x){
 }
 // 1.4: selecția în galerie, pentru ștergere (una, mai multe, toate schițele)
 const G = {sel:null};
+function callLibrary(){
+  const assigned = new Set(callsets.flatMap(s => Object.values(s.clips || {})));
+  return clips.filter(x => x.vid && (x.callRole || x.callStudio?.mode === 'scripted' || assigned.has(x.id)));
+}
 function renderGallery(){
-  const el = $('#gList'), own = clips.filter(x => !x.storyId);   // 1.6: scenele poveștilor stau în povestea lor
-  $('#gStories').innerHTML = storyCards();
-  el.innerHTML = own.length ? own.map(clipCard).join('') : (stories.length ? '' : '<div class="empty">Niciun clip încă.</div>');
-  const tot = clips.reduce((a, x) => a + (x.cost || 0), 0), drafts = clips.filter(x => x.draft).length;
-  $('#gSum').textContent = clips.length ? `${clips.length} clipuri · ${usdC(tot)} în total` : '';
-  $('#gBar').innerHTML = !clips.length ? '' : G.sel
-    ? `<button class="danger" ${G.sel.size ? '' : 'disabled'} onclick="delClips([...G.sel])">🗑 Șterge (${G.sel.size})</button><button class="sm" ${G.sel.size >= 2 && G.sel.size <= MJ_MAX ? '' : 'disabled'} onclick="mjOpen([...G.sel])">🎞 Montaj (${G.sel.size})</button><button class="sm ghost" onclick="selAll()">${G.sel.size === clips.length ? 'Niciunul' : 'Toate'}</button><button class="sm ghost" onclick="selMode(false)">Anulează</button>`
-    : `<button class="sm ghost" onclick="selMode(true)">Selectează</button><button class="sm ghost" onclick="mjOpen()">🎞 Montaj AI</button>${drafts ? `<button class="sm ghost danger" onclick="delClips(clips.filter(x => x.draft).map(x => x.id), ${drafts} === 1 ? 'schița' : 'toate cele ${drafts} schițe')">Șterge schițele (${drafts})</button>` : ''}`;
+  const el = $('#gList'), own = callLibrary();
+  el.innerHTML = own.length ? own.map(clipCard).join('') : '<div class="empty">Niciun clip de apel încă.</div>';
+  $('#gSum').textContent = own.length ? own.length + ' clipuri de apel' : '';
   hydrate(el);
 }
 function selMode(on){ G.sel = on ? new Set() : null; renderGallery(); }
@@ -829,16 +806,9 @@ async function openClip(id){
     </section>
     <div class="row wrap acts">
       <button onclick="saveClip('${x.id}')">Salvează în telefon</button>
-      ${x.draft ? `<button onclick="reuse('${x.id}', true)">Fă clipul final</button>` : ''}
-      ${missOf(x).length ? `<button onclick="reuse('${x.id}', false, true)">Refă cu pașii lipsă accentuați</button>` : ''}
-      ${weakOf(x) ? `<button onclick="redoClip('${x.id}')">↻ Refă (${weakOf(x)})</button>` : ''}
-      ${x.montaj ? '' : `<button class="ghost" onclick="reuse('${x.id}', false)">Refă / modifică</button>`}
       <button class="ghost danger" onclick="delClips(['${x.id}'])">🗑 Șterge</button>
     </div>
     <div class="row wrap posts">
-      <button class="sm ghost" onclick="postSheet('${x.id}', 'replace')" ${clipSrc(x) ? '' : 'disabled'}>🙂 Repară fața</button>
-      <button class="sm ghost" onclick="postSheet('${x.id}', 'upscale')" ${clipSrc(x) ? '' : 'disabled'}>⬆ Mărește</button>
-      <button class="sm ghost" onclick="postSheet('${x.id}', 'lipsync')" ${clipSrc(x) ? '' : 'disabled'}>🗣 Voce</button>
       ${x.kind === 'lipsync' && x.lipAudioUrl && x.parent ? `<button class="sm ghost" onclick="lipRetrySheet('${x.id}')">↻ Re-sincronizează (aceeași voce)</button>` : ''}
       ${clipSrc(x) ? '' : '<span class="muted">prelucrările merg pe clipurile făcute din 1.6</span>'}
     </div>
@@ -854,6 +824,7 @@ async function openClip(id){
 // 1.8.1: redenumire + atribuire directă din vizualizatorul clipului.
 async function assignViewedClip(id){
   const x = clips.find(q => q.id === id); if(!x) return;
+  if(x.callStudio?.mode === 'scripted') return toast('Clipul cu voce rămâne legat de cadrul și personajul său de apel.');
   const name = ($('#clipLabel')?.value || '').trim();
   const previousCharId = x.charId;
   const charId = $('#clipAssignChar')?.value || '';
@@ -1055,7 +1026,7 @@ async function taifasImport(){
 function renderSettings(){
   renderUpd(); checkUpdate(true).catch(() => { UPD.server = null; renderUpd(); });
   $('#sCl').value = S.clKey || ''; $('#sRw').value = S.rwKey || '';
-  $('#sUseCl').checked = S.useClaude === 'on'; $('#sFace').checked = S.checkFace === 'on'; $('#sSteps').checked = S.checkSteps !== 'off'; $('#sEnd').checked = S.endFrame !== 'off'; $('#sFix').checked = S.autoFix === 'on'; $('#sBest2').checked = S.best2 === 'on';
+  $('#sFace').checked = S.checkFace === 'on';
   const c = S.costs || {days:{}}, d = dayKey(), mo = d.slice(0, 7);
   const month = Object.entries(c.days || {}).filter(([k]) => k.startsWith(mo)).reduce((a, [, v]) => a + v, 0);
   renderCostLedger(); renderBudget();
